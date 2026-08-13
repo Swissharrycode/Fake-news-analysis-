@@ -1,40 +1,65 @@
-from multiprocessing import context
+import logging
+import threading
+
+import numpy as np
+import pandas as pd
+from django.conf import settings
+from django.contrib import messages
 from django.shortcuts import render
 from django.views.generic import View
-from django.contrib import messages
-
-# ml lib
-import pandas as pd
-import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import MultinomialNB
+
+logger = logging.getLogger(__name__)
+
+_model_lock = threading.Lock()
+_model = None
+
+
+def _load_model():
+    """Train the classifier once and reuse it for subsequent requests."""
+    global _model
+    with _model_lock:
+        if _model is None:
+            data = pd.read_csv(settings.NEWS_DATASET_PATH)
+            vectorizer = CountVectorizer()
+            x = vectorizer.fit_transform(np.array(data['title']))
+            y = np.array(data['label'])
+            classifier = MultinomialNB()
+            classifier.fit(x, y)
+            _model = (vectorizer, classifier)
+    return _model
+
 
 class index(View):
     def get(self, request):
-        context = {}
-        context['news'] = ''
-        return render(request, 'index.html', context)
+        return render(request, 'index.html', {'news': ''})
 
     def post(self, request):
-        # data
-        data = pd.read_csv("D:\\workspaces\\fakeNewsDetection\\news.csv")
-        # split
-        x = np.array(data["title"])
-        y = np.array(data["label"])
+        text = (request.POST.get('news') or '').strip()
+        context = {'news': text}
 
-        # transform
-        cv = CountVectorizer()
-        x = cv.fit_transform(x)
-        xtrain, xtest, ytrain, ytest = train_test_split(x, y, test_size=0.2, random_state=42)
-        model = MultinomialNB()
-        # train
-        model.fit(xtrain, ytrain)
-        text = request.POST.get('news')
-        data = cv.transform([text]).toarray()
-        predicetion = model.predict(data)
-        context = {"news": text}
-        if predicetion[0] == 'REAL':
+        if not text:
+            messages.error(request, 'Please enter some news text to analyse.')
+            return render(request, 'index.html', context)
+
+        if len(text) > settings.NEWS_INPUT_MAX_LENGTH:
+            messages.error(
+                request,
+                'News text must be at most %d characters.'
+                % settings.NEWS_INPUT_MAX_LENGTH,
+            )
+            return render(request, 'index.html', {'news': ''})
+
+        try:
+            vectorizer, classifier = _load_model()
+        except Exception:
+            logger.exception('Failed to load the fake news detection model')
+            messages.error(request, 'The analysis service is unavailable. Try again later.')
+            return render(request, 'index.html', context)
+
+        prediction = classifier.predict(vectorizer.transform([text]))
+        if prediction[0] == 'REAL':
             messages.success(request, 'News is Real')
         else:
             messages.error(request, 'News is fake')
