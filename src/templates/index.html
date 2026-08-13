@@ -23,13 +23,9 @@
     {% if messages %}
         {% for message in messages %}
             {% if message.tags == 'error' %}
-                <div class="w-1/4 h-20 rounded-l-xl absolute right-0 top-16 bg-red-200 flex items-center justify-center text-red-600 font-medium">
-                    {{message}}
-                </div>
+                {% include 'partials/message.html' with message_classes='bg-red-200 text-red-600' %}
             {% else %}
-                <div class="w-1/4 h-20 rounded-l-xl absolute right-0 top-16 bg-green-200 flex items-center justify-center text-green-600 font-medium">
-                    {{message}}
-                </div>
+                {% include 'partials/message.html' with message_classes='bg-green-200 text-green-600' %}
             {% endif %}
         {% endfor %}
     {% endif %}
